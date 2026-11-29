@@ -43,6 +43,8 @@ bot = Client(
 
 @bot.on_message(filters.command(["start"]))
 async def start(bot: Client, message: Message):
+    logging.info("START_HANDLER_TRIGGERED user=%s message_id=%s",
+                 message.from_user.id if message.from_user else None, message.id)
     await message.reply_text(
         "**🎉 Bot Is Running... 🚀**\n\n"
         "**🧑‍💻 Use /help to see available extractors & instructions.**"
@@ -51,6 +53,8 @@ async def start(bot: Client, message: Message):
 
 @bot.on_message(filters.command(["help"]))
 async def help(bot: Client, message: Message):
+    logging.info("HELP_HANDLER_TRIGGERED user=%s message_id=%s",
+                 message.from_user.id if message.from_user else None, message.id)
 
     help_text = (
         "**📖 HOW THIS BOT WORKS & WHAT IT EXTRACTS 📖**\n\n"
