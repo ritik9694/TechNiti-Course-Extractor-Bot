@@ -1,7 +1,7 @@
 🚀 TechNiti Course Extractor Bot
 
 <p align="center">
-  <img src="https://i.ibb.co/dJ0gpJf1/photo-2025-06-16-12-07-05-7516517596376596504.jpg" alt="TechNiti Course Extractor Bot Logo">
+  
 </p><h1 align="center">TECHNITI COURSE EXTRACTOR BOT</h1><p align="center">
   A Telegram-based course extraction bot.
 </p>📌 About
