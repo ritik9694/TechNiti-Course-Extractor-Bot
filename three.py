@@ -475,6 +475,10 @@ async def process_folder_wise_course_0(session: aiohttp.ClientSession, api: str,
                     res3 = await fetch_appx_html_to_json(session, f"{api}/get/livecourseclassbycoursesubtopconceptapiv3?topicid={topicid}&start=-1&courseid={selected_batch_id}&subjectid={subjectid}", headers)
                     if res3 and "data" in res3:
                         for item in res3["data"]:
+                            logging.info(
+                                "Appx material diagnostic: type=%r fields=%s",
+                                item.get("material_type"), sorted(item.keys())
+                            )
                             Title = item.get("Title")
                             video_id = item.get("id")
                             ytFlag = item.get("ytFlag")
