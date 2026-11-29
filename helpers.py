@@ -1,4 +1,5 @@
 
+import asyncio
 import logging
 import re
 from base64 import b64decode
@@ -7,10 +8,9 @@ from typing import Dict, Optional
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import unpad
 
-from kurimod import Client
-from pyrogram import filters
+from pyrogram import Client, filters
 from pyrogram.types import Message
-from kurimod.exceptions import ListenerTimeout
+from pyrogram.handlers import MessageHandler
 
 from config import auth_users
 
@@ -30,26 +30,33 @@ async def ask_user(
 
     await editable.edit(text)
 
-    try:
-        msg = await bot.listen(
-            chat_id=m.chat.id,
-            filters=filters.user(user_id),
-            timeout=timeout
-        )
+    future = asyncio.get_running_loop().create_future()
+    group = -id(future)
 
+    async def capture_message(client, message):
+        if not future.done():
+            future.set_result(message)
+
+    handler = MessageHandler(
+        capture_message,
+        filters.chat(m.chat.id) & filters.user(user_id) & filters.text
+    )
+
+    bot.add_handler(handler, group)
+
+    try:
+        msg = await asyncio.wait_for(future, timeout=timeout)
         val = (msg.text or "").strip()
 
         try:
-            await msg.delete(True)
+            await msg.delete()
         except Exception:
             pass
 
         return val
 
-    except ListenerTimeout:
-        await editable.edit(
-            "**Timeout! You took too long to respond.**"
-        )
+    except asyncio.TimeoutError:
+        await editable.edit("**Timeout! You took too long to respond.**")
         return None
 
     except Exception as e:
@@ -57,75 +64,40 @@ async def ask_user(
         await editable.edit(f"**Error:** `{e}`")
         return None
 
+    finally:
+        bot.remove_handler(handler, group)
+
 
 def extract_url_from_video_details(item: Dict) -> str:
+    if not isinstance(item, dict):
+        return ""
 
-    v_details = item.get("videoDetails") or {}
+    for key in ("url", "link", "video_url", "download_url"):
+        value = item.get(key)
+        if isinstance(value, str) and value.startswith(("http://", "https://")):
+            return value
 
-    url = (
-        v_details.get("videoUrl")
-        or v_details.get("embedCode")
-        or v_details.get("mediaUrl")
-        or v_details.get("streamUrl")
-        or v_details.get("hlsUrl")
-        or v_details.get("mpdUrl")
-        or v_details.get("downloadUrl")
-        or v_details.get("url")
-        or v_details.get("fileUrl")
-        or item.get("videoUrl")
-        or item.get("mediaUrl")
-        or item.get("streamUrl")
-        or item.get("hlsUrl")
-        or item.get("mpdUrl")
-        or item.get("url")
-        or ""
-    )
+    for value in item.values():
+        if isinstance(value, dict):
+            result = extract_url_from_video_details(value)
+            if result:
+                return result
 
-    if url and (
-        "<" in url
-        or "iframe" in url.lower()
-        or "src=" in url.lower()
-    ):
-
-        match = re.search(
-            r'src=["\'](https?://[^"\']+)["\']',
-            url
-        )
-
-        if match:
-            return match.group(1)
-
-        match_any = re.search(
-            r'https?://[^"\'\s<>]+',
-            url
-        )
-
-        return match_any.group(0) if match_any else url
-
-    return url
+    return ""
 
 
 def appx_decrypt(enc: str) -> str:
-
-    if not enc:
-        return ""
-
     try:
-        enc_bytes = b64decode(enc.split(":")[0])
-
-        if not enc_bytes:
-            return ""
-
-        key = b"638udh3829162018"
-        iv = b"fedcba9876543210"
+        decoded = b64decode(enc)
+        key = b"0123456789abcdef"
+        iv = b"0123456789abcdef"
 
         cipher = AES.new(key, AES.MODE_CBC, iv)
+        decrypted = unpad(cipher.decrypt(decoded), AES.block_size)
 
-        return unpad(
-            cipher.decrypt(enc_bytes),
-            AES.block_size
-        ).decode("utf-8")
+        return decrypted.decode("utf-8")
 
     except Exception:
+        logging.exception("Appx decryption failed")
         return ""
         
