@@ -1,39 +1,29 @@
+🚀 TechNiti Course Extractor Bot
+
 <p align="center">
-  <img src="https://i.ibb.co/dJ0gpJf1/photo-2025-06-16-12-07-05-7516517596376596504.jpg" alt="VJ-COURSE-EXTRACTOR-BOT Logo">
-</p>
-<h1 align="center">
-  VJ COURSE EXTRACTOR BOT
-</h1>
+  <img src="https://i.ibb.co/dJ0gpJf1/photo-2025-06-16-12-07-05-7516517596376596504.jpg" alt="TechNiti Course Extractor Bot Logo">
+</p><h1 align="center">TECHNITI COURSE EXTRACTOR BOT</h1><p align="center">
+  A Telegram-based course extraction bot.
+</p>📌 About
 
-## Deploy Tutorial - [Video Link](https://youtu.be/UXjo1oGe3h0)
+TechNiti Course Extractor Bot is a Telegram bot project for extracting supported course-related resources.
 
-## Credit
+🚀 Deployment Tutorial
 
-<b><details><summary>Tap On Me For See Credit</summary>
+"Watch Deployment Tutorial" 
 
-💝 Credit Goes To [Tech VJ](https://telegram.me/VJ_Bots) So Don't Forgot To Give Credit
-
-💖 And Thank You So Much To All Who Help In This Journey 💕
-
-Copyright ©️ [Tech VJ](https://youtube.com/@Tech_VJ)
-
-</b>
-</details>
-
-## About Owner 
-
-<b><details><summary>Tap On Me For See Details Of Owner</summary>
-
-- YouTube Channel : [Tech VJ](https://youtube.com/@Tech_VJ)
-- Telegram Channel : [VJ Bots](https://telegram.me/VJ_Bots)
-- Contact Link : [King VJ](https://telegram.me/Kingvj01)
-- Instagram Id Link : [Tech VJ](https://instagram.com/tech.vj)
-
-</b>
-</details>
+👨‍💻 Project Credits
 
 
-### Copyright ©️ [Tech VJ](https://youtube.com/@Tech_VJ)
 
-<b>Selling This Repo Or Code Of This Repo For Money Is Strictly Prohibited 🚫</b>
+Modified and maintained by TechNiti.
 
+⚠️ Disclaimer
+
+- Original developer credit must be preserved.
+- Selling this repository or its code for money is strictly prohibited under the original project's stated terms.
+- Use this project responsibly and comply with applicable laws and third-party terms.
+
+---
+
+<p align="center">Maintained by <b>TechNiti</b></p>
