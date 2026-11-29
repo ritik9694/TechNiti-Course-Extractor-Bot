@@ -16,6 +16,16 @@ from helpers import appx_decrypt, ask_user, is_authorized
 # Throttle API requests to prevent Appx rate-limiting / silent HTTP failures
 SEMAPHORE = asyncio.Semaphore(15)
 
+# Prevent duplicate Appx extraction for the same user
+APPXWP_ACTIVE_USERS = set()
+
+
+async def _run_appxwp_once(bot: Client, message: Message, user_id: int):
+    try:
+        await process_appxwp(bot, message, user_id)
+    finally:
+        APPXWP_ACTIVE_USERS.discard(user_id)
+
 
 class ProcessCancelledException(Exception):
     """Custom exception raised when a process is cancelled by the user."""
@@ -801,9 +811,18 @@ def register_appxwp_handlers(bot: Client):
     @bot.on_callback_query(filters.regex("^appxwp$"))
     async def appxwp_callback(client: Client, callback_query):
         user_id = callback_query.from_user.id
+
+        if user_id in APPXWP_ACTIVE_USERS:
+            await callback_query.answer(
+                "Your Appx extraction is already running.",
+                show_alert=True
+            )
+            return
+
+        APPXWP_ACTIVE_USERS.add(user_id)
         await callback_query.answer()
       #  if not is_authorized(user_id):
      #       await client.send_message(callback_query.message.chat.id, "**You Are Not Subscribed To This Bot.\nContact Owner.**")
      #       return
             
-        asyncio.create_task(process_appxwp(client, callback_query.message, user_id))
+        asyncio.create_task(_run_appxwp_once(client, callback_query.message, user_id))
