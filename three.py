@@ -78,18 +78,42 @@ async def update_status_card(editable: Message, task_name: str, current: int, to
 
 
 async def fetch_appx_html_to_json(session: aiohttp.ClientSession, url: str, headers: Dict = None, data: Any = None) -> Any:
+    endpoint = url.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+
+    def log_payload(payload, http_status, content_type):
+        if isinstance(payload, dict):
+            items = payload.get("data")
+            data_type = type(items).__name__
+            data_count = len(items) if isinstance(items, (list, dict)) else "n/a"
+            api_status = payload.get("status", "unknown")
+        else:
+            data_type = type(payload).__name__
+            data_count = "n/a"
+            api_status = "unknown"
+
+        logging.info(
+            "Appx API: endpoint=%s http=%s content_type=%s api_status=%s data_type=%s data_count=%s",
+            endpoint, http_status, content_type, api_status, data_type, data_count
+        )
+
     async with SEMAPHORE:
         for attempt in range(3):
             try:
                 if data:
                     async with session.post(url, headers=headers, data=data) as response:
                         text = await response.text()
+                        http_status = response.status
+                        content_type = response.headers.get("Content-Type", "unknown")
                 else:
                     async with session.get(url, headers=headers) as response:
                         text = await response.text()
+                        http_status = response.status
+                        content_type = response.headers.get("Content-Type", "unknown")
 
                 try:
-                    return json.loads(text)
+                    payload = json.loads(text)
+                    log_payload(payload, http_status, content_type)
+                    return payload
                 except json.JSONDecodeError:
                     match = re.search(r'\{"status":', text, re.DOTALL)
                     if match:
@@ -109,7 +133,9 @@ async def fetch_appx_html_to_json(session: aiohttp.ClientSession, url: str, head
                                 break
 
                         if json_end != -1:
-                            return json.loads(json_str[:json_end])
+                            payload = json.loads(json_str[:json_end])
+                            log_payload(payload, http_status, content_type)
+                            return payload
             except aiohttp.ClientError as e:
                 logging.error(f"Appx Attempt {attempt + 1} failed for {url}: {e}")
             except Exception as e:
@@ -675,6 +701,18 @@ async def process_appxwp(bot: Client, m: Message, user_id: int):
                 selected_batch_id = course['id']
                 selected_batch_name = course.get('course_name', 'Batch')
                 folder_wise_course = course.get("folder_wise_course", "")
+
+                if isinstance(folder_wise_course, str):
+                    value = folder_wise_course.strip()
+                    if value in ("0", "1"):
+                        folder_wise_course = int(value)
+
+                logging.info(
+                    "Selected Appx course: course_id=%s, folder_wise_course=%r, type=%s",
+                    selected_batch_id,
+                    folder_wise_course,
+                    type(folder_wise_course).__name__
+                )
                 
                 clean_batch_name = selected_batch_name.replace('/', '-').replace('|', '-')[:244]
                 clean_file_name = f"{user_id}_{clean_batch_name}"
