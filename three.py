@@ -691,6 +691,37 @@ async def collect_accessible_inventory(session: aiohttp.ClientSession, api: str,
     return output
 
 
+async def collect_subject_inventory(session: aiohttp.ClientSession, api: str, course_id: str, headers: Dict) -> List[str]:
+    """Titles-only listing for subject/topic courses. No links, no decryption."""
+    output: List[str] = []
+
+    def clean(value: Any) -> str:
+        return " ".join(str(value or "Untitled").replace(":", " -").split())
+
+    async def rows(endpoint: str, label: str) -> List[Dict]:
+        res = await fetch_appx_html_to_json(session, f"{api}/get/{endpoint}", headers)
+        data = res.get("data") if isinstance(res, dict) else None
+        if not isinstance(res, dict) or str(res.get("status")) != "200" or not isinstance(data, list):
+            logging.warning("Appx inventory: list request failed for %s", endpoint.split("?")[0])
+            output.append(f"[FAILED] {label} - server did not return a list\n")
+            return []
+        return [row for row in data if isinstance(row, dict)]
+
+    found = False
+    for subject in await rows(f"allsubjectfrmlivecourseclass?courseid={course_id}&start=-1", "(subjects)"):
+        sid = subject.get("subjectid")
+        sname = clean(subject.get("subject_name") or sid)
+        for topic in await rows(f"alltopicfrmlivecourseclass?courseid={course_id}&subjectid={sid}&start=-1", sname):
+            tid = topic.get("topicid")
+            tname = clean(topic.get("topic_name") or tid)
+            for item in await rows(f"livecourseclassbycoursesubtopconceptapiv3?topicid={tid}&start=-1&courseid={course_id}&subjectid={sid}", f"{sname} / {tname}"):
+                kind = clean(item.get("material_type") or "UNKNOWN").upper()
+                output.append(f"[{kind}] {sname} / {tname} / {clean(item.get('Title'))}\n")
+                found = True
+
+    return output if found else []
+
+
 async def process_appxwp(bot: Client, m: Message, user_id: int):
     editable = await m.reply_text("**Wait initializing process... ⏳**")
     clean_file_name = None
@@ -851,6 +882,8 @@ async def process_appxwp(bot: Client, m: Message, user_id: int):
             if not all_outputs and token and str(selected_batch_id) in owned_ids:
                 await update_status_card(editable, f"Extracting: {selected_batch_name}", 70, 100, start_time, "Listing folder structure...")
                 all_outputs = await collect_accessible_inventory(session, api, selected_batch_id, extraction_headers)
+                if not all_outputs:
+                    all_outputs = await collect_subject_inventory(session, api, selected_batch_id, extraction_headers)
 
             if all_outputs:
                 output_txt_path = f"{clean_file_name}.txt"
