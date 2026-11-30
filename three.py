@@ -621,6 +621,76 @@ async def process_folder_wise_course_1(session: aiohttp.ClientSession, api: str,
     return all_outputs
 
 
+async def collect_accessible_inventory(session: aiohttp.ClientSession, api: str, course_id: str, headers: Dict) -> List[str]:
+    """Walk the course folder tree with the user's own token.
+
+    Lists every item by its folder path. A link is included only when the API
+    returns it as a plain HTTPS value for a non-video, non-encrypted file.
+    Nothing is decrypted and no video or DRM endpoint is called.
+    """
+    output: List[str] = []
+    queue = [("-1", [])]
+    seen = {"-1"}
+    requests_made = 0
+
+    def clean(value: Any) -> str:
+        return " ".join(str(value or "Untitled").replace(":", " -").split())
+
+    while queue:
+        parent_id, path = queue.pop(0)
+        where = " / ".join(path) or "(root)"
+
+        if requests_made >= 2000:
+            output.append("[INCOMPLETE] Folder request limit reached\n")
+            break
+        requests_made += 1
+
+        res = await fetch_appx_html_to_json(
+            session, f"{api}/get/folder_contentsv2?course_id={course_id}&parent_id={parent_id}", headers
+        )
+        items = res.get("data") if isinstance(res, dict) else None
+        if not isinstance(res, dict) or str(res.get("status")) != "200" or not isinstance(items, list):
+            logging.warning("Appx inventory: folder request failed, parent_id=%s", parent_id)
+            output.append(f"[FAILED] {where} - server did not return a folder list\n")
+            continue
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            item_id = str(item.get("id") or "")
+            kind = str(item.get("material_type") or "UNKNOWN").strip().upper()
+            item_path = path + [clean(item.get("Title"))]
+            label = " / ".join(item_path)
+
+            if kind == "FOLDER":
+                output.append(f"[FOLDER] {label}\n")
+                if item_id and item_id not in seen and len(item_path) <= 20:
+                    seen.add(item_id)
+                    queue.append((item_id, item_path))
+                else:
+                    output.append(f"[SKIPPED] {label} - repeated, too deep or missing id\n")
+                continue
+
+            links = []
+            if kind != "VIDEO":
+                for field, flag in (("pdf_link", "is_pdf_encrypted"), ("pdf_link2", "is_pdf2_encrypted"), ("file_link", None)):
+                    value = item.get(field)
+                    if flag and str(item.get(flag, "0")) == "1":
+                        continue
+                    if isinstance(value, str) and value.startswith("https://"):
+                        links.append(value)
+
+            if links:
+                output.extend(f"{label}:{link}\n" for link in links)
+            else:
+                output.append(f"[{kind}] {label} - listed, no plain download link\n")
+
+    # A lone root failure is not content.
+    if len(output) == 1 and output[0].startswith("[FAILED] (root)"):
+        return []
+    return output
+
+
 async def process_appxwp(bot: Client, m: Message, user_id: int):
     editable = await m.reply_text("**Wait initializing process... ⏳**")
     clean_file_name = None
@@ -774,6 +844,13 @@ async def process_appxwp(bot: Client, m: Message, user_id: int):
                 await update_status_card(editable, f"Extracting: {selected_batch_name}", 50, 100, start_time, "Extracting method 2...")
                 outputs_1 = await process_folder_wise_course_1(session, api, selected_batch_id, extraction_headers, user_id)
                 all_outputs.extend(outputs_1)
+
+            # Fallback when the flag-based extractors find nothing: list the folder
+            # tree, only for a course the server reports as owned by this account.
+            owned_ids = {str(c.get("id")) for c in (courses3 or []) if isinstance(c, dict)}
+            if not all_outputs and token and str(selected_batch_id) in owned_ids:
+                await update_status_card(editable, f"Extracting: {selected_batch_name}", 70, 100, start_time, "Listing folder structure...")
+                all_outputs = await collect_accessible_inventory(session, api, selected_batch_id, extraction_headers)
 
             if all_outputs:
                 output_txt_path = f"{clean_file_name}.txt"
