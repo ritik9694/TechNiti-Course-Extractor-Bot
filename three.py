@@ -479,6 +479,19 @@ async def process_folder_wise_course_0(session: aiohttp.ClientSession, api: str,
                                 "Appx material diagnostic: type=%r fields=%s",
                                 item.get("material_type"), sorted(item.keys())
                             )
+                            for field in (
+                                "download_link", "download_link2", "download_links",
+                                "video_player_url", "video_player_lower_url",
+                                "recording_hls", "livestream_links", "file_link",
+                                "enc_type", "ytFlag", "ytFlagWeb",
+                            ):
+                                value = item.get(field)
+                                logging.info(
+                                    "Appx field diagnostic: %s type=%s present=%s length=%s",
+                                    field, type(value).__name__, bool(value),
+                                    len(value) if isinstance(value, (str, list, dict)) else 0
+                                )
+
                             Title = item.get("Title")
                             video_id = item.get("id")
                             ytFlag = item.get("ytFlag")
