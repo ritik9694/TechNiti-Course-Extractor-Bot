@@ -45,9 +45,14 @@ bot = Client(
 async def start(bot: Client, message: Message):
     logging.info("START_HANDLER_TRIGGERED user=%s message_id=%s",
                  message.from_user.id if message.from_user else None, message.id)
-    await message.reply_text(
+    sent = await message.reply_text(
         "**🎉 Bot Is Running... 🚀**\n\n"
         "**🧑‍💻 Use /help to see available extractors & instructions.**"
+    )
+    logging.info(
+        "START_REPLY_SENT incoming_id=%s outgoing_id=%s",
+        message.id,
+        sent.id
     )
 
 
