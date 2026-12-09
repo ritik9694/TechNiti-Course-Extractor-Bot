@@ -11,6 +11,7 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 
 from helpers import appx_decrypt, ask_user, is_authorized
+from appx_robust import AppxExtractor
 
 
 # Throttle API requests to prevent Appx rate-limiting / silent HTTP failures
@@ -860,21 +861,32 @@ async def process_appxwp(bot: Client, m: Message, user_id: int):
                 extraction_headers["Authorization"] = formatted_token
                 extraction_headers["User-ID"] = extracted_jwt_userid
 
-            all_outputs = []
-
-            if folder_wise_course == 0:
-                await update_status_card(editable, f"Extracting: {selected_batch_name}", 20, 100, start_time, "Extracting live/subject course items...")
-                all_outputs = await process_folder_wise_course_0(session, api, selected_batch_id, extraction_headers, user_id)
-            elif folder_wise_course == 1:
-                await update_status_card(editable, f"Extracting: {selected_batch_name}", 20, 100, start_time, "Extracting folder-wise structure...")
-                all_outputs = await process_folder_wise_course_1(session, api, selected_batch_id, extraction_headers, user_id)
-            else:
-                await update_status_card(editable, f"Extracting: {selected_batch_name}", 10, 100, start_time, "Extracting method 1...")
-                outputs_0 = await process_folder_wise_course_0(session, api, selected_batch_id, extraction_headers, user_id)
-                all_outputs.extend(outputs_0)
-                await update_status_card(editable, f"Extracting: {selected_batch_name}", 50, 100, start_time, "Extracting method 2...")
-                outputs_1 = await process_folder_wise_course_1(session, api, selected_batch_id, extraction_headers, user_id)
-                all_outputs.extend(outputs_1)
+            # Run both AppX hierarchies. Some providers expose partial content
+            # through the course flag, so the robust extractor merges subject/topic
+            # and nested-folder results and deduplicates by URL.
+            await update_status_card(
+                editable, f"Extracting: {selected_batch_name}", 20, 100,
+                start_time, "Scanning subject/topic and folder structures..."
+            )
+            extractor = AppxExtractor(
+                api, extraction_headers, str(selected_batch_id),
+                concurrency=10, retries=3, timeout=30
+            )
+            extraction_summary = await extractor.extract(
+                session, folder_wise_course=None
+            )
+            all_outputs = extraction_summary.lines
+            logging.info(
+                "AppX robust extraction: course_id=%s subjects=%s topics=%s "
+                "folders=%s videos=%s pdfs=%s images=%s others=%s duplicates=%s "
+                "failed=%s endpoints=%s",
+                selected_batch_id, extraction_summary.subjects,
+                extraction_summary.topics, extraction_summary.folders,
+                extraction_summary.videos, extraction_summary.pdfs,
+                extraction_summary.images, extraction_summary.others,
+                extraction_summary.duplicates_removed,
+                len(extraction_summary.failed), extraction_summary.endpoints_hit
+            )
 
             # Fallback when the flag-based extractors find nothing: list the folder
             # tree, only for a course the server reports as owned by this account.
