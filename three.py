@@ -275,81 +275,38 @@ async def login_appx_user(session: aiohttp.ClientSession, bot: Client, m: Messag
     return api, token, app_name
 
 
+
 async def fetch_appx_video_id_details_v2(session: aiohttp.ClientSession, api: str, selected_batch_id: str, video_id: str, ytFlag: str, headers: Dict, folder_wise_course: Any, user_id: int) -> List[str]:
-    try:
-        headers_noauth = {k: v for k, v in headers.items() if k.lower() not in ('authorization', 'user-id')}
-        
-        res = await fetch_appx_html_to_json(session, f"{api}/get/fetchVideoDetailsById?course_id={selected_batch_id}&folder_wise_course={folder_wise_course}&ytflag={ytFlag}&video_id={video_id}", headers)
-        if not res or res.get('status') != 200:
-            res = await fetch_appx_html_to_json(session, f"{api}/get/fetchVideoDetailsById?course_id={selected_batch_id}&folder_wise_course={folder_wise_course}&ytflag={ytFlag}&video_id={video_id}", headers_noauth)
-
-        output = []
-        if res and res.get('data'):
-            data = res.get('data')
-            Title = data.get("Title", f"Video {video_id}")
-            
-            direct_video_url = (
-                data.get('video_url') or data.get('videoUrl') or data.get('hls_url')
-                or data.get('hlsUrl') or data.get('stream_url') or data.get('streamUrl')
-                or data.get('media_url') or data.get('mediaUrl') or data.get('mpd_url')
-                or data.get('mpdUrl') or data.get('download_url') or data.get('downloadUrl')
-                or data.get('url') or data.get('file_url') or data.get('fileUrl')
-                or data.get('source_url') or data.get('sourceUrl') or data.get('path')
-                or data.get('link') or data.get('src') or data.get('video_link') or data.get('videoLink') or ""
-            )
-            
-            if direct_video_url:
-                output.append(f"{Title}:{direct_video_url}\n")
-            else:
-                res_drm = await fetch_appx_html_to_json(session, f"{api}/get/get_mpd_drm_links?videoid={video_id}&folder_wise_course={folder_wise_course}", headers)
-                if not res_drm or res_drm.get('status') != 200:
-                    res_drm = await fetch_appx_html_to_json(session, f"{api}/get/get_mpd_drm_links?videoid={video_id}&folder_wise_course={folder_wise_course}", headers_noauth)
-                
-                if res_drm:
-                    drm_data = res_drm.get('data', [])
-                    if drm_data and isinstance(drm_data, list) and len(drm_data) > 0:
-                        path = appx_decrypt(drm_data[0].get("path", "")) if drm_data[0].get("path") else None
-                        if path:
-                            output.append(f"{Title}:{path}\n")
-                    
-                    if not output and drm_data and isinstance(drm_data, list):
-                        for item in drm_data:
-                            for field in ['path', 'url', 'videoUrl', 'hlsUrl', 'mpdUrl', 'streamUrl', 'mediaUrl', 'downloadUrl', 'fileUrl', 'link', 'src']:
-                                val = item.get(field)
-                                if val:
-                                    try:
-                                        decrypted = appx_decrypt(val) if val else None
-                                        if decrypted and (decrypted.startswith('http') or decrypted.startswith('//')):
-                                            if decrypted.startswith('//'):
-                                                decrypted = f"https:{decrypted}"
-                                            output.append(f"{Title}:{decrypted}\n")
-                                            break
-                                    except Exception:
-                                        if val.startswith('http') or val.startswith('//'):
-                                            if val.startswith('//'):
-                                                val = f"https:{val}"
-                                            output.append(f"{Title}:{val}\n")
-                                            break
-            
-            pdf_link = appx_decrypt(data.get("pdf_link", "")) if data.get("pdf_link", "") and appx_decrypt(data.get("pdf_link", "")).endswith(".pdf") else None
-            if pdf_link:
-                if str(data.get("is_pdf_encrypted", 0)) == "1":
-                    key = appx_decrypt(data.get("pdf_encryption_key", "")) if data.get("pdf_encryption_key") else None
-                    output.append(f"{Title}:{pdf_link}*{key}\n" if key else f"{Title}:{pdf_link}\n")
-                else:
-                    output.append(f"{Title}:{pdf_link}\n")
-
-            pdf_link2 = appx_decrypt(data.get("pdf_link2", "")) if data.get("pdf_link2", "") and appx_decrypt(data.get("pdf_link2", "")).endswith(".pdf") else None
-            if pdf_link2:
-                if str(data.get("is_pdf2_encrypted", 0)) == "1":
-                    key = appx_decrypt(data.get("pdf2_encryption_key", "")) if data.get("pdf2_encryption_key") else None
-                    output.append(f"{Title}:{pdf_link2}*{key}\n" if key else f"{Title}:{pdf_link2}\n")
-                else:
-                    output.append(f"{Title}:{pdf_link2}\n")
-        return output
-    except Exception as e:
-        return [f"User ID: {user_id} - Error fetching details for Course_id : {selected_batch_id}, video ID {video_id}: {str(e)}\n"]
-
+    """Fetch ordinary account-authorized direct URL fields only; no DRM endpoints."""
+    url = f"{api}/get/fetchVideoDetailsById?course_id={selected_batch_id}&folder_wise_course={folder_wise_course}&ytflag={ytFlag}&video_id={video_id}"
+    res = await fetch_appx_html_to_json(session, url, headers)
+    if not res or not isinstance(res.get("data"), dict):
+        return []
+    data = res["data"]
+    title = data.get("Title", f"Video {video_id}")
+    output = []
+    for field in ("download_link", "video_url", "videoUrl", "download_url", "downloadUrl", "file_url", "fileUrl"):
+        raw = data.get(field)
+        if not raw:
+            continue
+        try:
+            decoded = appx_decrypt(str(raw))
+        except Exception:
+            decoded = str(raw) if str(raw).startswith(("http://", "https://")) else ""
+        if decoded.startswith(("http://", "https://")) and ".pdf" not in decoded.lower():
+            output.append(f"{title}:{decoded}\\n")
+            break
+    for field in ("pdf_link", "pdf_link2"):
+        raw = data.get(field)
+        if not raw:
+            continue
+        try:
+            decoded = appx_decrypt(str(raw))
+        except Exception:
+            decoded = ""
+        if decoded.startswith(("http://", "https://")) and ".pdf" in decoded.lower():
+            output.append(f"{title}:{decoded}\\n")
+    return output
 
 async def fetch_appx_folder_contents_v2(session: aiohttp.ClientSession, api: str, selected_batch_id: str, folder_id: str, headers: Dict, folder_wise_course: Any, user_id: int) -> List[str]:
     try:
@@ -376,91 +333,12 @@ async def fetch_appx_folder_contents_v2(session: aiohttp.ClientSession, api: str
         return [f"User ID: {user_id} - Error fetching folder contents: {e}\n"]
 
 
+
 async def fetch_appx_video_id_details_v3(session: aiohttp.ClientSession, api: str, selected_batch_id: str, video_id: str, ytFlag: str, headers: Dict, user_id: int) -> List[str]:
-    try:
-        headers_noauth = {k: v for k, v in headers.items() if k.lower() not in ('authorization', 'user-id')}
-        res = await fetch_appx_html_to_json(session, f"{api}/get/fetchVideoDetailsById?course_id={selected_batch_id}&folder_wise_course=0&ytflag={ytFlag}&video_id={video_id}", headers)
-        
-        if not res or res.get('status') != 200:
-            res = await fetch_appx_html_to_json(session, f"{api}/get/fetchVideoDetailsById?course_id={selected_batch_id}&folder_wise_course=0&ytflag={ytFlag}&video_id={video_id}", headers_noauth)
-
-        output = []
-        if res and isinstance(res.get('data'), dict):
-            data = res['data']
-            Title = data.get("Title", f"Video {video_id}")
-            raw_video_url = (
-                data.get('video_url') or data.get('videoUrl') or data.get('hls_url')
-                or data.get('hlsUrl') or data.get('stream_url') or data.get('streamUrl')
-                or data.get('media_url') or data.get('mediaUrl') or data.get('mpd_url')
-                or data.get('mpdUrl') or data.get('download_url') or data.get('downloadUrl')
-                or data.get('url') or data.get('file_url') or data.get('fileUrl')
-                or data.get('source_url') or data.get('sourceUrl') or data.get('path')
-                or data.get('link') or data.get('src') or data.get('video_link')
-                or data.get('videoLink') or ""
-            )
-            
-            direct_video_url = None
-            if raw_video_url:
-                try:
-                    decrypted_url = appx_decrypt(str(raw_video_url))
-                    if decrypted_url and (decrypted_url.startswith("http://") or decrypted_url.startswith("https://") or decrypted_url.startswith("//")):
-                        direct_video_url = f"https:{decrypted_url}" if decrypted_url.startswith("//") else decrypted_url
-                except Exception:
-                    if str(raw_video_url).startswith("http://") or str(raw_video_url).startswith("https://"):
-                        direct_video_url = str(raw_video_url)
-
-            if direct_video_url:
-                output.append(f"{Title}:{direct_video_url}\n")
-            else:
-                res_drm = await fetch_appx_html_to_json(session, f"{api}/get/get_mpd_drm_links?folder_wise_course=0&videoid={video_id}", headers)
-                if not res_drm or res_drm.get('status') != 200:
-                    res_drm = await fetch_appx_html_to_json(session, f"{api}/get/get_mpd_drm_links?folder_wise_course=0&videoid={video_id}", headers_noauth)
-                
-                drm_data = res_drm.get('data', []) if res_drm else []
-                if drm_data and isinstance(drm_data, list):
-                    for item in drm_data:
-                        if not isinstance(item, dict):
-                            continue
-                        for field in ['path', 'url', 'videoUrl', 'hlsUrl', 'mpdUrl', 'streamUrl', 'mediaUrl', 'downloadUrl', 'fileUrl', 'link', 'src']:
-                            val = item.get(field)
-                            if val:
-                                try:
-                                    decrypted = appx_decrypt(str(val))
-                                    if decrypted and (decrypted.startswith('http') or decrypted.startswith('//') or decrypted.startswith('/')):
-                                        if not decrypted.startswith('http'):
-                                            decrypted = f"https:{decrypted}" if decrypted.startswith('//') else f"{api.rstrip('/')}/{decrypted.lstrip('/')}"
-                                        output.append(f"{Title}:{decrypted}\n")
-                                        break
-                                except Exception:
-                                    val_str = str(val)
-                                    if val_str.startswith('http') or val_str.startswith('//'):
-                                        if val_str.startswith('//'):
-                                            val_str = f"https:{val_str}"
-                                        output.append(f"{Title}:{val_str}\n")
-                                        break
-                        if output:
-                            break
-            
-            pdf_link = appx_decrypt(data.get("pdf_link", "")) if data.get("pdf_link") else None
-            if pdf_link and pdf_link.endswith(".pdf"):
-                if str(data.get("is_pdf_encrypted", 0)) == "1":
-                    key = appx_decrypt(data.get("pdf_encryption_key", "")) if data.get("pdf_encryption_key") else None
-                    output.append(f"{Title}:{pdf_link}*{key}\n" if key else f"{Title}:{pdf_link}\n")
-                else:
-                    output.append(f"{Title}:{pdf_link}\n")
-
-            pdf_link2 = appx_decrypt(data.get("pdf_link2", "")) if data.get("pdf_link2") else None
-            if pdf_link2 and pdf_link2.endswith(".pdf"):
-                if str(data.get("is_pdf2_encrypted", 0)) == "1":
-                    key = appx_decrypt(data.get("pdf2_encryption_key", "")) if data.get("pdf2_encryption_key") else None
-                    output.append(f"{Title}:{pdf_link2}*{key}\n" if key else f"{Title}:{pdf_link2}\n")
-                else:
-                    output.append(f"{Title}:{pdf_link2}\n")
-
-        return output
-    except Exception as e:
-        return [f"User ID: {user_id} - Error fetching details V3 for course {selected_batch_id}, video {video_id}: {str(e)}\n"]
-
+    """Fetch ordinary account-authorized direct URL fields only; no DRM endpoints."""
+    return await fetch_appx_video_id_details_v2(
+        session, api, selected_batch_id, video_id, ytFlag, headers, 0, user_id
+    )
 
 async def process_folder_wise_course_0(session: aiohttp.ClientSession, api: str, selected_batch_id: str, headers: Dict, user_id: int) -> List[str]:
     res = await fetch_appx_html_to_json(session, f"{api}/get/allsubjectfrmlivecourseclass?courseid={selected_batch_id}&start=-1", headers)
