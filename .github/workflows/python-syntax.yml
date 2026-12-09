@@ -1,0 +1,18 @@
+name: Python syntax check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [appx-dual-hierarchy-integration]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile changed Python modules
+        run: python -m py_compile main.py three.py appx_robust.py appx_crypto.py
