@@ -894,8 +894,8 @@ async def process_appxwp(bot: Client, m: Message, user_id: int):
             if not all_outputs and token and str(selected_batch_id) in owned_ids:
                 await update_status_card(editable, f"Extracting: {selected_batch_name}", 70, 100, start_time, "Listing folder structure...")
                 all_outputs = await collect_accessible_inventory(session, api, selected_batch_id, extraction_headers)
-                if not all_outputs:
-                    all_outputs = await collect_subject_inventory(session, api, selected_batch_id, extraction_headers)
+                # The robust extractor already scans both hierarchies. Do not
+                # fall back to legacy video-detail helpers (they include DRM routes).
 
             if all_outputs:
                 output_txt_path = f"{clean_file_name}.txt"
