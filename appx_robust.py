@@ -309,12 +309,29 @@ class AppxExtractor:
         title = _strip_title(data.get("Title", fallback_title))
         self.summary.api_items_scanned += 1
 
-        # Direct download link (decrypted).  Skip bare pdfs handled below.
-        download_link = decrypt_appx(data.get("download_link") or "")
-        if download_link and ".pdf" not in download_link.lower():
-            self._add_line(title, download_link, content_id=content_id, kind="video")
+        # Ordinary URL fields supported by AppX variants. Decode the standard
+        # AppX AES URL field when needed; never inspect encrypted_links or export
+        # stream/document keys from protected payloads.
+        video_fields = (
+            "download_link", "video_url", "videoUrl", "download_url",
+            "downloadUrl", "file_url", "fileUrl", "hls_url", "hlsUrl",
+            "stream_url", "streamUrl", "media_url", "mediaUrl",
+            "video_link", "videoLink", "source_url", "sourceUrl", "url",
+        )
+        for field_name in video_fields:
+            raw = data.get(field_name)
+            if not raw or not isinstance(raw, str):
+                continue
+            decoded = decrypt_appx(raw)
+            candidate = decoded if _looks_like_url(decoded) else (
+                raw.strip() if _looks_like_url(raw.strip()) else ""
+            )
+            # Do not export DASH manifests here: those may be DRM protected.
+            if candidate and ".pdf" not in candidate.lower() and ".mpd" not in candidate.lower():
+                if self._add_line(title, candidate, content_id=content_id, kind="video"):
+                    break
 
-        # Protected encrypted_links/HLS/DASH paths and keys are intentionally skipped.\n\n        # PDFs / notes attached to the video item.
+        # PDFs / notes attached to the video item.
         for link in self._pdf_slots(data):
             self._add_line(title, link, content_id=content_id, kind="pdf")
 
