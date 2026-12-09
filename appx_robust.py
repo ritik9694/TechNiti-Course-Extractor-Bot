@@ -17,8 +17,8 @@ It also:
 
 * fetches ``get_mpd_drm_links`` for encrypted video IDs (and marks them),
 * collects every material type (VIDEO / PDF / TEST / IMAGE / document),
-* deduplicates by a **stable content id** (video id when present, else the
-  normalized URL) — not by title,
+* deduplicates by normalized URL, so separate assets attached to one item
+  (for example a video plus its PDF) are both retained,
 * adds safe per-endpoint diagnostic logging (status / page / counts; secrets
   masked) so an "only 21 links" outcome now explains itself,
 * uses bounded retries, timeouts and bounded concurrency,
