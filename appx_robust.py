@@ -15,7 +15,7 @@ This module instead **always traverses both** structures and merges them:
 
 It also:
 
-* fetches ``get_mpd_drm_links`` for encrypted video IDs (and marks them),
+* skips DRM/license-protected video streams; only ordinary account-authorized URL fields are listed,
 * collects every material type (VIDEO / PDF / TEST / IMAGE / document),
 * deduplicates by normalized URL, so separate assets attached to one item
   (for example a video plus its PDF) are both retained,
@@ -306,18 +306,6 @@ class AppxExtractor:
             session, url, endpoint_name="fetchVideoDetailsById"
         )
 
-    async def _fetch_drm_links(
-        self,
-        session: aiohttp.ClientSession,
-        video_id: str,
-        folder_wise_course: Any,
-    ) -> Optional[dict]:
-        url = (
-            f"{self.api_base}/get/get_mpd_drm_links?videoid={video_id}"
-            f"&folder_wise_course={folder_wise_course}"
-        )
-        return await self._get_json(session, url, endpoint_name="get_mpd_drm_links")
-
     def _record_video_detail(
         self, data: dict, fallback_title: str, content_id: Optional[str]
     ) -> None:
@@ -347,11 +335,6 @@ class AppxExtractor:
                     kind="video",
                 )
                 break  # first usable link only
-
-        # DRM / mpd link via the dedicated endpoint (decrypted).
-        drm_paths = data.get("_drm_paths") or []
-        for dp in drm_paths:
-            self._add_line(title, dp, content_id=content_id, kind="video")
 
         # PDFs / notes attached to the video item.
         for pdf_slot in self._pdf_slots(data):
@@ -408,15 +391,6 @@ class AppxExtractor:
             )
             data = (details or {}).get("data") if isinstance(details, dict) else None
             if data:
-                drm_payload = await self._fetch_drm_links(
-                    session, video_id, folder_wise_course
-                )
-                drm_data = (drm_payload or {}).get("data") if isinstance(drm_payload, dict) else None
-                if isinstance(drm_data, list) and drm_data:
-                    first = drm_data[0] if isinstance(drm_data[0], dict) else {}
-                    drm_path = decrypt_appx(first.get("path") or "")
-                    if drm_path:
-                        data["_drm_paths"] = [drm_path]
                 self._record_video_detail(data, title, content_id=str(video_id))
             return
 
