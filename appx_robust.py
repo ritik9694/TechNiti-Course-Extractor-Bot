@@ -34,7 +34,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import aiohttp
 
-from appx_crypto import decrypt_appx, decode_base64_safe
+from appx_crypto import decrypt_appx
 import logging
 LOGGER = logging.getLogger("appx_robust")
 import html
@@ -81,7 +81,6 @@ class ExtractionSummary:
 
     def render_user_report(self) -> str:
         """Plain-text summary suitable for a Telegram reply."""
-        protected = sum(1 for line in self.lines if "*" in line)
         return (
             "📊 <b>Extraction Summary</b>\n"
             "━━━━━━━━━━━━━━━━━━━━━\n"
@@ -93,7 +92,6 @@ class ExtractionSummary:
             f"├─ 📄 PDFs/Notes: <b>{self.pdfs}</b>\n"
             f"├─ 🖼 Images: <b>{self.images}</b>\n"
             f"├─ 🔗 Other resources: <b>{self.others}</b>\n"
-            f"├─ 🔐 DRM/keyed items: <b>{protected}</b>\n"
             f"├─ ♻️ Duplicates removed: <b>{self.duplicates_removed}</b>\n"
             f"├─ ⚠️ Failed/skipped sections: <b>{len(self.failed)}</b>\n"
             f"└─ 🧭 Endpoints queried: <b>{self.endpoints_hit}</b>\n"
@@ -263,7 +261,6 @@ class AppxExtractor:
         url: str,
         *,
         content_id: Optional[str] = None,
-        key: Optional[str] = None,
         kind: str = "other",
     ) -> bool:
         url = clean_url(url)
@@ -272,8 +269,7 @@ class AppxExtractor:
         if not self._dedup_key(content_id, url):
             self.summary.duplicates_removed += 1
             return False
-        suffix = f"*{key}" if key else ""
-        self.summary.lines.append(f"{title}:{url}{suffix}\n")
+        self.summary.lines.append(f"{title}:{url}\n")
         self._bump_count(kind)
         return True
 
@@ -318,56 +314,20 @@ class AppxExtractor:
         if download_link and ".pdf" not in download_link.lower():
             self._add_line(title, download_link, content_id=content_id, kind="video")
 
-        # Encrypted_links block (HLS/DASH path + optional key).
-        if not download_link:
-            for link in data.get("encrypted_links", []) or []:
-                path = link.get("path") if isinstance(link, dict) else None
-                key_enc = link.get("key") if isinstance(link, dict) else None
-                decoded_path = decrypt_appx(path) if path else ""
-                if not decoded_path:
-                    continue
-                key_plain = decode_base64_safe(decrypt_appx(key_enc)) if key_enc else ""
-                self._add_line(
-                    title,
-                    decoded_path,
-                    content_id=content_id,
-                    key=key_plain or None,
-                    kind="video",
-                )
-                break  # first usable link only
-
-        # PDFs / notes attached to the video item.
-        for pdf_slot in self._pdf_slots(data):
-            link, key = pdf_slot
-            if link:
-                self._add_line(
-                    title, link, content_id=content_id, key=key, kind="pdf"
-                )
+        # Protected encrypted_links/HLS/DASH paths and keys are intentionally skipped.\n\n        # PDFs / notes attached to the video item.
+        for link in self._pdf_slots(data):
+            self._add_line(title, link, content_id=content_id, kind="pdf")
 
     @staticmethod
     def _pdf_slots(data: dict):
-        """Yield ``(decrypted_link, key_or_None)`` for the 1/2 pdf slots."""
-        for idx in (1, 2):
-            link_key = "pdf_link" if idx == 1 else f"pdf_link{idx}"
-            enc_key = "pdf_encryption_key" if idx == 1 else (
-                data.get(f"pdf{idx}_encryption_key")
-                or data.get("pdf2_encryption_key")
-                or ""
-            )
+        """Yield ordinary PDF URLs only; never export document decryption keys."""
+        for link_key in ("pdf_link", "pdf_link2"):
             enc_link = data.get(link_key) or ""
             if not enc_link:
                 continue
             decoded = decrypt_appx(enc_link)
-            if not decoded:
-                continue
-            # Only treat as pdf when it actually looks like one.
-            if ".pdf" not in decoded.lower():
-                continue
-            key_plain = ""
-            if enc_key:
-                decrypted_key = decrypt_appx(enc_key)
-                key_plain = decrypted_key if decrypted_key not in ("", "abcdefg") else ""
-            yield decoded, (key_plain or None)
+            if decoded and ".pdf" in decoded.lower():
+                yield decoded
 
     async def _process_material_item(
         self,
@@ -396,8 +356,8 @@ class AppxExtractor:
 
         if mtype in ("PDF", "TEST", "DOC", "DOCUMENT", "NOTE", "NOTES"):
             # PDFs/tests are listed inline; decode the link slots directly.
-            for decoded, key in self._pdf_slots(item):
-                self._add_line(title, decoded, content_id=str(item.get("id")), key=key, kind="pdf")
+            for decoded in self._pdf_slots(item):
+                self._add_line(title, decoded, content_id=str(item.get("id")), kind="pdf")
             return
 
         if mtype == "IMAGE":
